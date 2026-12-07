@@ -1,9 +1,178 @@
-# Product Market
 
-A Pi Network marketplace app.
 
-Features:
-- Buy and sell products
-- Service marketplace
-- Pi Network payments
-- Seller accounts
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Product Market - Pi Network</title>
+<script src="https://sdk.minepi.com/pi-sdk.js"></script>
+<style>
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #f4f5f7;
+  color: #222;
+}
+header {
+  background: #512da8;
+  color: white;
+  padding: 20px;
+  text-align: center;
+}
+nav {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  padding: 15px;
+  background: white;
+  flex-wrap: wrap;
+}
+button {
+  background: #673ab7;
+  color: white;
+  border: none;
+  padding: 12px 18px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+main {
+  max-width: 700px;
+  margin: 25px auto;
+  padding: 15px;
+}
+.card {
+  background: white;
+  padding: 20px;
+  margin-bottom: 15px;
+  border-radius: 10px;
+}
+input {
+  width: 95%;
+  padding: 12px;
+  margin: 7px 0;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+}
+#status {
+  color: #512da8;
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+</style>
+</head>
+<body>
+
+<header>
+<h1>Product Market</h1>
+<p>Buy • Sell • Services with Pi Network</p>
+</header>
+
+<nav>
+<button onclick="showSection('products')">Products</button>
+<button onclick="showSection('services')">Services</button>
+<button onclick="showSection('seller')">Seller Account</button>
+</nav>
+
+<main>
+<div class="card">
+<h2>Welcome to Product Market</h2>
+<p>Discover products and services in the Pi Network ecosystem.</p>
+<button onclick="loginPi()">Login with Pi</button>
+<p id="status">Please login with your Pi account.</p>
+</div>
+
+<div class="card" id="products">
+<h2>Products</h2>
+<p>Product marketplace coming soon.</p>
+</div>
+
+<div class="card" id="services">
+<h2>Services</h2>
+<p>Service marketplace coming soon.</p>
+</div>
+
+<div class="card" id="seller">
+<h2>Seller Account</h2>
+<input id="sellerName" placeholder="Seller name">
+<input id="sellerContact" placeholder="Contact information">
+<button onclick="registerSeller()">Register Seller</button>
+<p id="sellerStatus"></p>
+</div>
+</main>
+
+<script>
+const BACKEND_URL = "https://product-market-backend.onrender.com";
+
+let piUser = null;
+
+if (window.Pi) {
+  Pi.init({ version: "2.0", sandbox: true });
+}
+
+function showSection(id) {
+  document.getElementById(id).scrollIntoView({
+    behavior: "smooth"
+  });
+}
+
+async function loginPi() {
+  try {
+    if (!window.Pi) {
+      throw new Error("Open this app inside Pi Browser.");
+    }
+
+    const auth = await Pi.authenticate(
+      ["username", "payments"],
+      function(payment) {
+        console.log("Incomplete payment:", payment);
+      }
+    );
+
+    const response = await fetch(
+      BACKEND_URL + "/api/auth/verify",
+      {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          accessToken: auth.accessToken
+        })
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error("Backend verification failed");
+    }
+
+    piUser = await response.json();
+
+    document.getElementById("status").textContent =
+      "Welcome, " + piUser.username;
+
+  } catch (error) {
+    document.getElementById("status").textContent =
+      error.message;
+  }
+}
+
+function registerSeller() {
+  if (!piUser) {
+    alert("Please login with Pi first.");
+    return;
+  }
+
+  const name = document.getElementById("sellerName").value;
+  const contact = document.getElementById("sellerContact").value;
+
+  if (!name || !contact) {
+    alert("Enter seller name and contact information.");
+    return;
+  }
+
+  document.getElementById("sellerStatus").textContent =
+    "Seller details entered. Backend seller registration is not yet connected.";
+}
+</script>
+
+</body>
+</html>
