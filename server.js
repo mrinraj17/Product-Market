@@ -242,6 +242,74 @@ app.get("/api/listings", async (req, res) => {
   }
 });
 
+// Pi Payment: Server-side Approval
+app.post("/api/payments/approve", async (req, res) => {
+  try {
+    const { paymentId } = req.body;
+
+    if (!paymentId || !process.env.PI_API_KEY) {
+      return res.status(400).json({
+        error: "Payment ID or API key missing."
+      });
+    }
+
+    const response = await fetch(
+      `${PI_API}/payments/${encodeURIComponent(paymentId)}/approve`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Key ${process.env.PI_API_KEY}`
+        }
+      }
+    );
+
+    const result = await response.json();
+
+    return res.status(response.status).json(result);
+
+  } catch (error) {
+    console.error("Payment approval error:", error.message);
+    return res.status(500).json({
+      error: "Payment approval failed."
+    });
+  }
+});
+
+// Pi Payment: Server-side Completion
+app.post("/api/payments/complete", async (req, res) => {
+  try {
+    const { paymentId, txid } = req.body;
+
+    if (!paymentId || !txid || !process.env.PI_API_KEY) {
+      return res.status(400).json({
+        error: "Payment ID, transaction ID or API key missing."
+      });
+    }
+
+    const response = await fetch(
+      `${PI_API}/payments/${encodeURIComponent(paymentId)}/complete`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Key ${process.env.PI_API_KEY}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ txid })
+      }
+    );
+
+    const result = await response.json();
+
+    return res.status(response.status).json(result);
+
+  } catch (error) {
+    console.error("Payment completion error:", error.message);
+    return res.status(500).json({
+      error: "Payment completion failed."
+    });
+  }
+});
+
 // Start server
 initializeDatabase()
   .then(() => {
