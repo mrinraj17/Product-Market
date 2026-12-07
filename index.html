@@ -37,6 +37,10 @@ button {
   cursor: pointer;
   margin: 5px 0;
 }
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
 main {
   max-width: 700px;
   margin: 25px auto;
@@ -80,6 +84,11 @@ textarea {
 .price {
   color: #512da8;
   font-weight: bold;
+}
+.paymentStatus {
+  color: #512da8;
+  font-weight: bold;
+  overflow-wrap: anywhere;
 }
 </style>
 </head>
@@ -135,29 +144,19 @@ textarea {
 </select>
 
 <input id="listingName" placeholder="Product or Service Name">
-
-<textarea id="listingDescription"
-placeholder="Description"></textarea>
-
+<textarea id="listingDescription" placeholder="Description"></textarea>
 <input id="listingCategory" placeholder="Category">
-
-<input id="listingPrice" type="number"
-min="0.00000001" step="any"
-placeholder="Price in Pi">
-
-<input id="listingImage" type="url"
-placeholder="Image URL (optional)">
+<input id="listingPrice" type="number" min="0.00000001" step="any" placeholder="Price in Pi">
+<input id="listingImage" type="url" placeholder="Image URL (optional)">
 
 <button onclick="addListing()">Submit Listing</button>
-
 <p id="listingStatus"></p>
 </div>
 
 </main>
 
 <script>
-const BACKEND_URL =
-"https://product-market-backend.onrender.com";
+const BACKEND_URL = "https://product-market-backend.onrender.com";
 
 let piUser = null;
 let piAccessToken = null;
@@ -173,6 +172,24 @@ function showSection(id) {
   document.getElementById(id).scrollIntoView({
     behavior: "smooth"
   });
+}
+
+async function apiPost(path, data) {
+  const response = await fetch(BACKEND_URL + path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(data)
+  });
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.error || result.message || "Request failed.");
+  }
+
+  return result;
 }
 
 async function loginPi() {
@@ -193,24 +210,11 @@ async function loginPi() {
 
     piAccessToken = auth.accessToken;
 
-    const response = await fetch(
-      BACKEND_URL + "/api/auth/verify",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          accessToken: piAccessToken
-        })
-      }
-    );
+    const result = await apiPost("/api/auth/verify", {
+      accessToken: piAccessToken
+    });
 
-    if (!response.ok) {
-      throw new Error("Pi verification failed.");
-    }
-
-    piUser = await response.json();
+    piUser = result;
 
     document.getElementById("status").textContent =
       "Welcome, " + piUser.username;
@@ -228,11 +232,8 @@ async function registerSeller() {
       return;
     }
 
-    const name =
-      document.getElementById("sellerName").value.trim();
-
-    const contact =
-      document.getElementById("sellerContact").value.trim();
+    const name = document.getElementById("sellerName").value.trim();
+    const contact = document.getElementById("sellerContact").value.trim();
 
     if (!name || !contact) {
       alert("Enter seller name and contact information.");
@@ -242,28 +243,11 @@ async function registerSeller() {
     document.getElementById("sellerStatus").textContent =
       "Registering seller...";
 
-    const response = await fetch(
-      BACKEND_URL + "/api/sellers",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          accessToken: piAccessToken,
-          sellerName: name,
-          contact: contact
-        })
-      }
-    );
-
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result.error || "Seller registration failed."
-      );
-    }
+    const result = await apiPost("/api/sellers", {
+      accessToken: piAccessToken,
+      sellerName: name,
+      contact: contact
+    });
 
     document.getElementById("sellerStatus").textContent =
       "Seller registered successfully! Pi Username: " +
@@ -275,7 +259,6 @@ async function registerSeller() {
   }
 }
 
-// Add Product or Service
 async function addListing() {
   try {
     if (!piUser || !piAccessToken) {
@@ -283,32 +266,21 @@ async function addListing() {
       return;
     }
 
-    const listingType =
-      document.getElementById("listingType").value;
-
-    const name =
-      document.getElementById("listingName").value.trim();
-
-    const description =
-      document.getElementById("listingDescription").value.trim();
-
-    const category =
-      document.getElementById("listingCategory").value.trim();
-
-    const pricePi =
-      document.getElementById("listingPrice").value;
-
-    const imageUrl =
-      document.getElementById("listingImage").value.trim();
+    const listingType = document.getElementById("listingType").value;
+    const name = document.getElementById("listingName").value.trim();
+    const description = document.getElementById("listingDescription").value.trim();
+    const category = document.getElementById("listingCategory").value.trim();
+    const pricePi = document.getElementById("listingPrice").value;
+    const imageUrl = document.getElementById("listingImage").value.trim();
 
     if (!name || !description || !category ||
-        !pricePi || Number(pricePi) <= 0) {
+        !pricePi || !Number.isFinite(Number(pricePi)) ||
+        Number(pricePi) <= 0) {
       alert("Please fill all required listing details.");
       return;
     }
 
-    if (imageUrl &&
-        !/^https?:\/\//i.test(imageUrl)) {
+    if (imageUrl && !/^https?:\/\//i.test(imageUrl)) {
       alert("Please enter a valid image URL.");
       return;
     }
@@ -316,32 +288,15 @@ async function addListing() {
     document.getElementById("listingStatus").textContent =
       "Submitting listing...";
 
-    const response = await fetch(
-      BACKEND_URL + "/api/listings",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          accessToken: piAccessToken,
-          listingType: listingType,
-          name: name,
-          description: description,
-          category: category,
-          pricePi: pricePi,
-          imageUrl: imageUrl
-        })
-      }
-    );
-
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result.error || "Could not add listing."
-      );
-    }
+    await apiPost("/api/listings", {
+      accessToken: piAccessToken,
+      listingType: listingType,
+      name: name,
+      description: description,
+      category: category,
+      pricePi: pricePi,
+      imageUrl: imageUrl
+    });
 
     document.getElementById("listingStatus").textContent =
       "Listing added successfully!";
@@ -360,18 +315,147 @@ async function addListing() {
   }
 }
 
+// Buy Product or Service with Pi
+async function buyWithPi(item, button, statusElement) {
+  if (!piUser || !piAccessToken) {
+    alert("Please login with Pi first.");
+    return;
+  }
+
+  if (!window.Pi) {
+    alert("Please open this app in Pi Browser.");
+    return;
+  }
+
+  if (!item.id) {
+    statusElement.textContent = "Listing ID is missing.";
+    return;
+  }
+
+  button.disabled = true;
+  statusElement.textContent = "Creating order...";
+
+  try {
+    // Create order on backend.
+    // Backend determines the actual price from the listing.
+    const orderResult = await apiPost("/api/orders", {
+      accessToken: piAccessToken,
+      listingId: item.id
+    });
+
+    const order = orderResult.order;
+
+    if (!order || !order.id || !Number.isFinite(Number(order.amount)) ||
+        Number(order.amount) <= 0) {
+      throw new Error("Invalid order received from server.");
+    }
+
+    statusElement.textContent =
+      "Order created. Opening Pi payment...";
+
+    // Start Pi payment.
+    Pi.createPayment(
+      {
+        amount: Number(order.amount),
+        memo: "Product Market purchase: " + item.name,
+        metadata: {
+          orderId: order.id
+        }
+      },
+      {
+        // Phase 1: Server approval
+        onReadyForServerApproval: async function(paymentId) {
+          try {
+            statusElement.textContent =
+              "Waiting for server approval...";
+
+            await apiPost("/api/payments/approve", {
+              paymentId: paymentId,
+              orderId: order.id,
+              accessToken: piAccessToken
+            });
+
+            statusElement.textContent =
+              "Payment approved. Please confirm in Pi Wallet.";
+
+          } catch (error) {
+            statusElement.textContent =
+              "Approval error: " + error.message;
+            console.error(error);
+            throw error;
+          }
+        },
+
+        // Phase 2/3: Server completion
+        onReadyForServerCompletion: async function(paymentId, txid) {
+          try {
+            statusElement.textContent =
+              "Verifying payment with server...";
+
+            const result = await apiPost("/api/payments/complete", {
+              paymentId: paymentId,
+              orderId: order.id,
+              txid: txid,
+              accessToken: piAccessToken
+            });
+
+            if (result.order && result.order.status === "paid") {
+              statusElement.textContent =
+                "Payment successful! Order paid with Pi.";
+
+              alert("Payment successful!");
+            } else if (result.status === "paid") {
+              statusElement.textContent =
+                "Payment already completed.";
+            } else {
+              statusElement.textContent =
+                "Payment completion not confirmed. Please contact support.";
+            }
+
+          } catch (error) {
+            statusElement.textContent =
+              "Completion error: " + error.message;
+            console.error(error);
+            throw error;
+          } finally {
+            button.disabled = false;
+          }
+        },
+
+        onCancel: function(paymentId) {
+          statusElement.textContent =
+            "Payment cancelled.";
+          button.disabled = false;
+        },
+
+        onError: function(error, payment) {
+          console.error("Pi payment error:", error, payment);
+
+          statusElement.textContent =
+            "Payment error: " +
+            (error && error.message ? error.message : "Please try again.");
+
+          button.disabled = false;
+        }
+      }
+    );
+
+  } catch (error) {
+    statusElement.textContent = error.message;
+    button.disabled = false;
+  }
+}
+
 // Load Product and Service Listings
 async function loadListings(type) {
-  const targetId =
-    type === "product" ? "productList" : "serviceList";
-
+  const targetId = type === "product" ? "productList" : "serviceList";
   const target = document.getElementById(targetId);
 
   target.textContent = "Loading...";
 
   try {
     const response = await fetch(
-      BACKEND_URL + "/api/listings?type=" + type
+      BACKEND_URL + "/api/listings?type=" + encodeURIComponent(type)
     );
 
     if (!response.ok) {
@@ -391,8 +475,7 @@ async function loadListings(type) {
       const card = document.createElement("div");
       card.className = "listing";
 
-      if (item.image_url &&
-          /^https?:\/\//i.test(item.image_url)) {
+      if (item.image_url && /^https?:\/\//i.test(item.image_url)) {
         const img = document.createElement("img");
         img.src = item.image_url;
         img.alt = item.name || "Listing image";
@@ -421,6 +504,19 @@ async function loadListings(type) {
       seller.textContent = "Seller: " + item.seller_name;
       card.appendChild(seller);
 
+      const buyButton = document.createElement("button");
+      buyButton.textContent = "Buy with Pi";
+
+      const paymentStatus = document.createElement("p");
+      paymentStatus.className = "paymentStatus";
+
+      buyButton.addEventListener("click", function() {
+        buyWithPi(item, buyButton, paymentStatus);
+      });
+
+      card.appendChild(buyButton);
+      card.appendChild(paymentStatus);
+
       target.appendChild(card);
     });
 
@@ -429,7 +525,6 @@ async function loadListings(type) {
   }
 }
 
-// Load listings when the page opens
 loadListings("product");
 loadListings("service");
 
