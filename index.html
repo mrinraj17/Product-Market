@@ -52,14 +52,16 @@ input {
   margin: 7px 0;
   border: 1px solid #ccc;
   border-radius: 6px;
+  box-sizing: border-box;
 }
-#status {
+#status, #sellerStatus {
   color: #512da8;
   font-weight: bold;
   overflow-wrap: anywhere;
 }
 </style>
 </head>
+
 <body>
 
 <header>
@@ -74,6 +76,7 @@ input {
 </nav>
 
 <main>
+
 <div class="card">
 <h2>Welcome to Product Market</h2>
 <p>Discover products and services in the Pi Network ecosystem.</p>
@@ -98,15 +101,21 @@ input {
 <button onclick="registerSeller()">Register Seller</button>
 <p id="sellerStatus"></p>
 </div>
+
 </main>
 
 <script>
-const BACKEND_URL = "https://product-market-backend.onrender.com";
+const BACKEND_URL =
+"https://product-market-backend.onrender.com";
 
 let piUser = null;
+let piAccessToken = null;
 
 if (window.Pi) {
-  Pi.init({ version: "2.0", sandbox: true });
+  Pi.init({
+    version: "2.0",
+    sandbox: true
+  });
 }
 
 function showSection(id) {
@@ -118,8 +127,11 @@ function showSection(id) {
 async function loginPi() {
   try {
     if (!window.Pi) {
-      throw new Error("Open this app inside Pi Browser.");
+      throw new Error("Please open this app in Pi Browser.");
     }
+
+    document.getElementById("status").textContent =
+      "Connecting to Pi...";
 
     const auth = await Pi.authenticate(
       ["username", "payments"],
@@ -128,19 +140,23 @@ async function loginPi() {
       }
     );
 
+    piAccessToken = auth.accessToken;
+
     const response = await fetch(
       BACKEND_URL + "/api/auth/verify",
       {
         method: "POST",
-        headers: {"Content-Type": "application/json"},
+        headers: {
+          "Content-Type": "application/json"
+        },
         body: JSON.stringify({
-          accessToken: auth.accessToken
+          accessToken: piAccessToken
         })
       }
     );
 
     if (!response.ok) {
-      throw new Error("Backend verification failed");
+      throw new Error("Pi verification failed.");
     }
 
     piUser = await response.json();
@@ -154,22 +170,58 @@ async function loginPi() {
   }
 }
 
-function registerSeller() {
-  if (!piUser) {
-    alert("Please login with Pi first.");
-    return;
+async function registerSeller() {
+  try {
+    if (!piUser || !piAccessToken) {
+      alert("Please login with Pi first.");
+      return;
+    }
+
+    const name =
+      document.getElementById("sellerName").value.trim();
+
+    const contact =
+      document.getElementById("sellerContact").value.trim();
+
+    if (!name || !contact) {
+      alert("Enter seller name and contact information.");
+      return;
+    }
+
+    document.getElementById("sellerStatus").textContent =
+      "Registering seller...";
+
+    const response = await fetch(
+      BACKEND_URL + "/api/sellers",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          accessToken: piAccessToken,
+          sellerName: name,
+          contact: contact
+        })
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.error || "Seller registration failed."
+      );
+    }
+
+    document.getElementById("sellerStatus").textContent =
+      "Seller registered successfully! Pi Username: " +
+      result.seller.pi_username;
+
+  } catch (error) {
+    document.getElementById("sellerStatus").textContent =
+      error.message;
   }
-
-  const name = document.getElementById("sellerName").value;
-  const contact = document.getElementById("sellerContact").value;
-
-  if (!name || !contact) {
-    alert("Enter seller name and contact information.");
-    return;
-  }
-
-  document.getElementById("sellerStatus").textContent =
-    "Seller details entered. Backend seller registration is not yet connected.";
 }
 </script>
 
