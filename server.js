@@ -18,6 +18,7 @@ const pool = new Pool({
     : false
 });
 
+// Verify Pi user
 async function verifyPiUser(accessToken) {
   const response = await fetch(`${PI_API}/me`, {
     headers: {
@@ -32,6 +33,52 @@ async function verifyPiUser(accessToken) {
   return await response.json();
 }
 
+// Pi Server API request
+async function piRequest(path, options = {}) {
+  if (!process.env.PI_API_KEY) {
+    throw new Error("Pi API key is not configured");
+  }
+
+  const response = await fetch(`${PI_API}${path}`, {
+    ...options,
+    headers: {
+      Authorization: `Key ${process.env.PI_API_KEY}`,
+      "Content-Type": "application/json",
+      ...(options.headers || {})
+    }
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  return { response, data };
+}
+
+// Verify payment belongs to this order and buyer
+function verifyPaymentDetails(payment, order, paymentId) {
+  const correctAmount =
+    Math.abs(Number(payment.amount) - Number(order.amount)) < 0.00000001;
+
+  const correctBuyer =
+    payment.user_uid === order.buyer_uid;
+
+  const correctOrder =
+    String(payment.metadata?.orderId) === String(order.id);
+
+  const correctId =
+    payment.identifier === paymentId;
+
+  if (!correctAmount || !correctBuyer ||
+      !correctOrder || !correctId) {
+    throw new Error("Payment details do not match this order");
+  }
+
+  if (payment.status?.cancelled ||
+      payment.status?.user_cancelled) {
+    throw new Error("Payment was cancelled");
+  }
+}
+
+// Initialize database
 async function initializeDatabase() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS sellers (
@@ -58,8 +105,24 @@ async function initializeDatabase() {
       created_at TIMESTAMPTZ DEFAULT NOW()
     )
   `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS orders (
+      id BIGSERIAL PRIMARY KEY,
+      listing_id BIGINT NOT NULL REFERENCES listings(id),
+      buyer_uid TEXT NOT NULL,
+      amount NUMERIC(20,8) NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'paid')),
+      payment_id TEXT UNIQUE,
+      txid TEXT UNIQUE,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      paid_at TIMESTAMPTZ
+    )
+  `);
 }
 
+// Health
 app.get("/", (req, res) => {
   res.send("Product Market Backend is running");
 });
@@ -242,70 +305,284 @@ app.get("/api/listings", async (req, res) => {
   }
 });
 
-// Pi Payment: Server-side Approval
-app.post("/api/payments/approve", async (req, res) => {
+// Create Order using actual database price
+app.post("/api/orders", async (req, res) => {
   try {
-    const { paymentId } = req.body;
+    const { accessToken, listingId } = req.body;
 
-    if (!paymentId || !process.env.PI_API_KEY) {
+    if (!accessToken || !listingId ||
+        !/^\d+$/.test(String(listingId))) {
       return res.status(400).json({
-        error: "Payment ID or API key missing."
+        error: "Valid login and listing ID required."
       });
     }
 
-    const response = await fetch(
-      `${PI_API}/payments/${encodeURIComponent(paymentId)}/approve`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Key ${process.env.PI_API_KEY}`
-        }
-      }
+    const user = await verifyPiUser(accessToken);
+
+    const listing = await pool.query(
+      `SELECT id, listing_type, name, price_pi
+       FROM listings
+       WHERE id = $1`,
+      [listingId]
     );
 
-    const result = await response.json();
+    if (listing.rows.length === 0) {
+      return res.status(404).json({
+        error: "Listing not found."
+      });
+    }
 
-    return res.status(response.status).json(result);
+    const item = listing.rows[0];
+
+    const order = await pool.query(
+      `INSERT INTO orders
+       (listing_id, buyer_uid, amount)
+       VALUES ($1, $2, $3)
+       RETURNING id, listing_id, buyer_uid, amount, status`,
+      [item.id, user.uid, item.price_pi]
+    );
+
+    res.status(201).json({
+      message: "Order created",
+      order: order.rows[0],
+      item: {
+        name: item.name,
+        type: item.listing_type
+      }
+    });
 
   } catch (error) {
-    console.error("Payment approval error:", error.message);
-    return res.status(500).json({
-      error: "Payment approval failed."
+    console.error("Order error:", error.message);
+    res.status(500).json({
+      error: "Could not create order."
     });
   }
 });
 
-// Pi Payment: Server-side Completion
-app.post("/api/payments/complete", async (req, res) => {
-  try {
-    const { paymentId, txid } = req.body;
+// Get Pi payment information
+async function getPiPayment(paymentId) {
+  const { response, data } = await piRequest(
+    `/payments/${encodeURIComponent(paymentId)}`
+  );
 
-    if (!paymentId || !txid || !process.env.PI_API_KEY) {
+  if (!response.ok) {
+    throw new Error("Could not verify Pi payment");
+  }
+
+  return data;
+}
+
+// Approve Pi Payment
+app.post("/api/payments/approve", async (req, res) => {
+  try {
+    const { paymentId, orderId, accessToken } = req.body;
+
+    if (!paymentId || !orderId || !accessToken) {
       return res.status(400).json({
-        error: "Payment ID, transaction ID or API key missing."
+        error: "Payment ID, order ID and login required."
       });
     }
 
-    const response = await fetch(
-      `${PI_API}/payments/${encodeURIComponent(paymentId)}/complete`,
+    const user = await verifyPiUser(accessToken);
+
+    const result = await pool.query(
+      "SELECT * FROM orders WHERE id = $1",
+      [orderId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        error: "Order not found."
+      });
+    }
+
+    const order = result.rows[0];
+
+    if (order.buyer_uid !== user.uid) {
+      return res.status(403).json({
+        error: "This order does not belong to you."
+      });
+    }
+
+    if (order.status === "paid") {
+      return res.json({
+        message: "Order already paid."
+      });
+    }
+
+    if (order.status === "approved" &&
+        order.payment_id !== paymentId) {
+      return res.status(409).json({
+        error: "Another payment is already linked to this order."
+      });
+    }
+
+    if (order.payment_id &&
+        order.payment_id !== paymentId) {
+      return res.status(409).json({
+        error: "Payment ID does not match this order."
+      });
+    }
+
+    const payment = await getPiPayment(paymentId);
+
+    verifyPaymentDetails(payment, order, paymentId);
+
+    if (!payment.status?.developer_approved) {
+      const approval = await piRequest(
+        `/payments/${encodeURIComponent(paymentId)}/approve`,
+        { method: "POST" }
+      );
+
+      if (!approval.response.ok) {
+        return res.status(502).json({
+          error: "Pi payment approval failed."
+        });
+      }
+
+      if (!approval.data.status?.developer_approved) {
+        return res.status(502).json({
+          error: "Pi approval could not be confirmed."
+        });
+      }
+    }
+
+    await pool.query(
+      `UPDATE orders
+       SET status = 'approved', payment_id = $1
+       WHERE id = $2 AND buyer_uid = $3`,
+      [paymentId, orderId, user.uid]
+    );
+
+    res.json({
+      message: "Payment approved successfully."
+    });
+
+  } catch (error) {
+    console.error("Payment approval error:", error.message);
+    res.status(500).json({
+      error: error.message || "Payment approval failed."
+    });
+  }
+});
+
+// Complete Pi Payment
+app.post("/api/payments/complete", async (req, res) => {
+  try {
+    const { paymentId, orderId, txid, accessToken } = req.body;
+
+    if (!paymentId || !orderId || !txid || !accessToken) {
+      return res.status(400).json({
+        error: "Payment ID, order ID, transaction ID and login required."
+      });
+    }
+
+    const user = await verifyPiUser(accessToken);
+
+    const result = await pool.query(
+      "SELECT * FROM orders WHERE id = $1",
+      [orderId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        error: "Order not found."
+      });
+    }
+
+    const order = result.rows[0];
+
+    if (order.buyer_uid !== user.uid ||
+        order.payment_id !== paymentId) {
+      return res.status(403).json({
+        error: "Order or payment ownership mismatch."
+      });
+    }
+
+    if (order.status === "paid") {
+      return res.json({
+        message: "Order already paid.",
+        status: "paid"
+      });
+    }
+
+    if (order.status !== "approved") {
+      return res.status(409).json({
+        error: "Payment has not been approved."
+      });
+    }
+
+    const payment = await getPiPayment(paymentId);
+
+    verifyPaymentDetails(payment, order, paymentId);
+
+    if (!payment.transaction ||
+        payment.transaction.txid !== txid ||
+        payment.transaction.verified !== true) {
+      return res.status(400).json({
+        error: "Blockchain transaction is not verified."
+      });
+    }
+
+    const completion = await piRequest(
+      `/payments/${encodeURIComponent(paymentId)}/complete`,
       {
         method: "POST",
-        headers: {
-          Authorization: `Key ${process.env.PI_API_KEY}`,
-          "Content-Type": "application/json"
-        },
         body: JSON.stringify({ txid })
       }
     );
 
-    const result = await response.json();
+    if (!completion.response.ok) {
+      return res.status(502).json({
+        error: "Pi payment completion failed."
+      });
+    }
 
-    return res.status(response.status).json(result);
+    const completedPayment = completion.data;
+
+    if (
+      completedPayment.status?.developer_completed !== true ||
+      completedPayment.status?.transaction_verified !== true ||
+      completedPayment.transaction?.verified !== true ||
+      completedPayment.transaction?.txid !== txid
+    ) {
+      return res.status(502).json({
+        error: "Payment completion could not be verified."
+      });
+    }
+
+    await pool.query(
+      `UPDATE orders
+       SET status = 'paid',
+           txid = $1,
+           paid_at = NOW()
+       WHERE id = $2
+         AND buyer_uid = $3
+         AND payment_id = $4
+         AND status = 'approved'`,
+      [txid, orderId, user.uid, paymentId]
+    );
+
+    const finalOrder = await pool.query(
+      "SELECT id, listing_id, amount, status, paid_at FROM orders WHERE id = $1",
+      [orderId]
+    );
+
+    if (finalOrder.rows[0].status !== "paid") {
+      return res.status(409).json({
+        error: "Order status could not be updated."
+      });
+    }
+
+    res.json({
+      message: "Pi payment completed successfully.",
+      order: finalOrder.rows[0]
+    });
 
   } catch (error) {
     console.error("Payment completion error:", error.message);
-    return res.status(500).json({
-      error: "Payment completion failed."
+    res.status(500).json({
+      error: error.message || "Payment completion failed."
     });
   }
 });
