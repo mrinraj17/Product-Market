@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Product Market - Pi Network</title>
 <script src="https://sdk.minepi.com/pi-sdk.js"></script>
+
 <style>
 body {
   margin: 0;
@@ -34,6 +35,7 @@ button {
   padding: 12px 18px;
   border-radius: 7px;
   cursor: pointer;
+  margin: 5px 0;
 }
 main {
   max-width: 700px;
@@ -46,18 +48,38 @@ main {
   margin-bottom: 15px;
   border-radius: 10px;
 }
-input {
-  width: 95%;
+input, select, textarea {
+  width: 100%;
   padding: 12px;
   margin: 7px 0;
   border: 1px solid #ccc;
   border-radius: 6px;
   box-sizing: border-box;
+  font-family: Arial, sans-serif;
 }
-#status, #sellerStatus {
+textarea {
+  min-height: 90px;
+}
+#status, #sellerStatus, #listingStatus {
   color: #512da8;
   font-weight: bold;
   overflow-wrap: anywhere;
+}
+.listing {
+  border: 1px solid #ddd;
+  padding: 12px;
+  border-radius: 8px;
+  margin: 12px 0;
+}
+.listing img {
+  max-width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  border-radius: 7px;
+}
+.price {
+  color: #512da8;
+  font-weight: bold;
 }
 </style>
 </head>
@@ -70,9 +92,10 @@ input {
 </header>
 
 <nav>
-<button onclick="showSection('products')">Products</button>
-<button onclick="showSection('services')">Services</button>
+<button onclick="loadListings('product')">Products</button>
+<button onclick="loadListings('service')">Services</button>
 <button onclick="showSection('seller')">Seller Account</button>
+<button onclick="showSection('addListing')">Add Listing</button>
 </nav>
 
 <main>
@@ -86,12 +109,12 @@ input {
 
 <div class="card" id="products">
 <h2>Products</h2>
-<p>Product marketplace coming soon.</p>
+<div id="productList">Loading products...</div>
 </div>
 
 <div class="card" id="services">
 <h2>Services</h2>
-<p>Service marketplace coming soon.</p>
+<div id="serviceList">Loading services...</div>
 </div>
 
 <div class="card" id="seller">
@@ -100,6 +123,34 @@ input {
 <input id="sellerContact" placeholder="Contact information">
 <button onclick="registerSeller()">Register Seller</button>
 <p id="sellerStatus"></p>
+</div>
+
+<div class="card" id="addListing">
+<h2>Add Product or Service</h2>
+
+<label>Listing Type</label>
+<select id="listingType">
+<option value="product">Product</option>
+<option value="service">Service</option>
+</select>
+
+<input id="listingName" placeholder="Product or Service Name">
+
+<textarea id="listingDescription"
+placeholder="Description"></textarea>
+
+<input id="listingCategory" placeholder="Category">
+
+<input id="listingPrice" type="number"
+min="0.00000001" step="any"
+placeholder="Price in Pi">
+
+<input id="listingImage" type="url"
+placeholder="Image URL (optional)">
+
+<button onclick="addListing()">Submit Listing</button>
+
+<p id="listingStatus"></p>
 </div>
 
 </main>
@@ -223,6 +274,165 @@ async function registerSeller() {
       error.message;
   }
 }
+
+// Add Product or Service
+async function addListing() {
+  try {
+    if (!piUser || !piAccessToken) {
+      alert("Please login with Pi first.");
+      return;
+    }
+
+    const listingType =
+      document.getElementById("listingType").value;
+
+    const name =
+      document.getElementById("listingName").value.trim();
+
+    const description =
+      document.getElementById("listingDescription").value.trim();
+
+    const category =
+      document.getElementById("listingCategory").value.trim();
+
+    const pricePi =
+      document.getElementById("listingPrice").value;
+
+    const imageUrl =
+      document.getElementById("listingImage").value.trim();
+
+    if (!name || !description || !category ||
+        !pricePi || Number(pricePi) <= 0) {
+      alert("Please fill all required listing details.");
+      return;
+    }
+
+    if (imageUrl &&
+        !/^https?:\/\//i.test(imageUrl)) {
+      alert("Please enter a valid image URL.");
+      return;
+    }
+
+    document.getElementById("listingStatus").textContent =
+      "Submitting listing...";
+
+    const response = await fetch(
+      BACKEND_URL + "/api/listings",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          accessToken: piAccessToken,
+          listingType: listingType,
+          name: name,
+          description: description,
+          category: category,
+          pricePi: pricePi,
+          imageUrl: imageUrl
+        })
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.error || "Could not add listing."
+      );
+    }
+
+    document.getElementById("listingStatus").textContent =
+      "Listing added successfully!";
+
+    document.getElementById("listingName").value = "";
+    document.getElementById("listingDescription").value = "";
+    document.getElementById("listingCategory").value = "";
+    document.getElementById("listingPrice").value = "";
+    document.getElementById("listingImage").value = "";
+
+    await loadListings(listingType);
+
+  } catch (error) {
+    document.getElementById("listingStatus").textContent =
+      error.message;
+  }
+}
+
+// Load Product and Service Listings
+async function loadListings(type) {
+  const targetId =
+    type === "product" ? "productList" : "serviceList";
+
+  const target = document.getElementById(targetId);
+
+  target.textContent = "Loading...";
+
+  try {
+    const response = await fetch(
+      BACKEND_URL + "/api/listings?type=" + type
+    );
+
+    if (!response.ok) {
+      throw new Error("Could not load listings.");
+    }
+
+    const result = await response.json();
+
+    target.replaceChildren();
+
+    if (!result.listings || result.listings.length === 0) {
+      target.textContent = "No " + type + " listings available yet.";
+      return;
+    }
+
+    result.listings.forEach(item => {
+      const card = document.createElement("div");
+      card.className = "listing";
+
+      if (item.image_url &&
+          /^https?:\/\//i.test(item.image_url)) {
+        const img = document.createElement("img");
+        img.src = item.image_url;
+        img.alt = item.name || "Listing image";
+        img.loading = "lazy";
+        card.appendChild(img);
+      }
+
+      const title = document.createElement("h3");
+      title.textContent = item.name;
+      card.appendChild(title);
+
+      const desc = document.createElement("p");
+      desc.textContent = item.description;
+      card.appendChild(desc);
+
+      const category = document.createElement("p");
+      category.textContent = "Category: " + item.category;
+      card.appendChild(category);
+
+      const price = document.createElement("p");
+      price.className = "price";
+      price.textContent = "Price: " + item.price_pi + " Pi";
+      card.appendChild(price);
+
+      const seller = document.createElement("p");
+      seller.textContent = "Seller: " + item.seller_name;
+      card.appendChild(seller);
+
+      target.appendChild(card);
+    });
+
+  } catch (error) {
+    target.textContent = error.message;
+  }
+}
+
+// Load listings when the page opens
+loadListings("product");
+loadListings("service");
+
 </script>
 
 </body>
