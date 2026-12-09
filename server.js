@@ -7,7 +7,7 @@ const PiNetwork = require("pi-backend").default;
 const pi = new PiNetwork(
   process.env.PI_API_KEY,
   process.env.PI_WALLET_SEED
-);
+);console.log("A2U SDK check:", typeof pi.createPayment);
 const app = express();
 
 app.use(cors());
