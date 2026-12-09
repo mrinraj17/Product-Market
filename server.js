@@ -2,7 +2,12 @@
 const express = require("express");
 const cors = require("cors");
 const { Pool } = require("pg");
+const PiNetwork = require("pi-backend").default;
 
+const pi = new PiNetwork(
+  process.env.PI_API_KEY,
+  process.env.PI_WALLET_SEED
+);
 const app = express();
 
 app.use(cors());
