@@ -5,7 +5,6 @@ const { Pool } = require("pg");
 const PiNetwork = require("pi-backend").default;
 
 const pi = new PiNetwork(
-  console.log("A2U SDK check:", typeof pi.createPayment);
   process.env.PI_API_KEY,
   process.env.PI_WALLET_SEED
 );
