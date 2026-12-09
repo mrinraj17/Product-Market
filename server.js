@@ -1,4 +1,4 @@
-
+console.log("Node.js version:", process.version);
 const express = require("express");
 const cors = require("cors");
 const { Pool } = require("pg");
