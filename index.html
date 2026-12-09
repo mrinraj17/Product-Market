@@ -217,7 +217,8 @@ async function loginPi() {
     piUser = result;
 
     document.getElementById("status").textContent =
-      "Welcome, " + piUser.username;
+"Welcome, " + piUser.username +
+" | Testnet UID: " + piUser.uid;
 
   } catch (error) {
     document.getElementById("status").textContent =
