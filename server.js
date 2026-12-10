@@ -9,6 +9,12 @@ const pi = new PiNetwork(
   process.env.PI_API_KEY,
   process.env.PI_WALLET_SEED
 );console.log("A2U SDK check:", typeof pi.createPayment);
+console.log("A2U methods:", {
+  createPayment: typeof pi.createPayment,
+  submitPayment: typeof pi.submitPayment,
+  completePayment: typeof pi.completePayment,
+  getIncompleteServerPayments: typeof pi.getIncompleteServerPayments
+});
 const app = express();
 
 app.use(cors());
