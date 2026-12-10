@@ -598,7 +598,37 @@ app.post("/api/payments/complete", async (req, res) => {
     });
   }
 });
+// Check incomplete A2U payments (Read Only)
+app.get("/api/a2u/status", async (req, res) => {
+  try {
+    const suppliedSecret = req.get("x-admin-secret") || "";
+    const expectedSecret = process.env.A2U_ADMIN_SECRET || "";
 
+    if (
+      !expectedSecret ||
+      Buffer.byteLength(suppliedSecret) !== Buffer.byteLength(expectedSecret) ||
+      !crypto.timingSafeEqual(
+        Buffer.from(suppliedSecret),
+        Buffer.from(expectedSecret)
+      )
+    ) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+
+    const payments = await pi.getIncompleteServerPayments();
+
+    return res.json({
+      incompleteCount: Array.isArray(payments) ? payments.length : null,
+      status: "read_only"
+    });
+
+  } catch (error) {
+    console.error("A2U status error:", error.message);
+    return res.status(500).json({
+      error: "Could not check A2U status"
+    });
+  }
+});
 // A2U Testnet Payment
 app.post("/api/a2u/test-payment", async (req, res) => {
   let client;
