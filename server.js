@@ -697,14 +697,18 @@ app.post("/api/a2u/test-payment", async (req, res) => {
     const completed = await pi.completePayment(paymentId, txid);
 
     if (
-      completed.status?.developer_completed !== true ||
-      completed.status?.transaction_verified !== true ||
-      completed.transaction?.verified !== true ||
-      completed.transaction?.txid !== txid ||
-      completed.direction !== "app_to_user" ||
-      completed.network !== "Pi Testnet" ||
-      completed.user_uid !== uid.trim()
-    ) {
+  completed.identifier !== paymentId ||
+  Number(completed.amount) !== amount ||
+  completed.status?.developer_completed !== true ||
+  completed.status?.transaction_verified !== true ||
+  completed.status?.cancelled === true ||
+  completed.status?.user_cancelled === true ||
+  completed.transaction?.verified !== true ||
+  completed.transaction?.txid !== txid ||
+  completed.direction !== "app_to_user" ||
+  completed.network !== "Pi Testnet" ||
+  completed.user_uid !== uid.trim()
+) {
       throw new Error("A2U completion could not be verified");
     }
 
