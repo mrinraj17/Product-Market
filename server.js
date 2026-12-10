@@ -784,8 +784,25 @@ app.post("/api/a2u/test-payment", async (req, res) => {
 
 // Start server
 initializeDatabase()
-  .then(() => {
+  .then(async () => {
+    try {
+      const payments = await pi.getIncompleteServerPayments();
+      console.log(
+        "A2U incomplete payment count:",
+        Array.isArray(payments) ? payments.length : "Unexpected response"
+      );
+    } catch (error) {
+      console.error("A2U status check failed:", error.message);
+    }
+
     app.listen(PORT, () => {
+      console.log(`Product Market running on port ${PORT}`);
+    });
+  })
+  .catch((error) => {
+    console.error("Database initialization failed:", error.message);
+    process.exit(1);
+  });
       console.log(`Product Market running on port ${PORT}`);
     });
   })
