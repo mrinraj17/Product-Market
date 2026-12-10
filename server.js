@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 console.log("Node.js version:", process.version);
 const express = require("express");
 const cors = require("cors");
@@ -589,6 +590,155 @@ app.post("/api/payments/complete", async (req, res) => {
     res.status(500).json({
       error: error.message || "Payment completion failed."
     });
+  }
+});
+
+// A2U Testnet Payment
+app.post("/api/a2u/test-payment", async (req, res) => {
+  let client;
+  let paymentId;
+
+  try {
+    const suppliedSecret = req.get("x-admin-secret") || "";
+    const expectedSecret = process.env.A2U_ADMIN_SECRET || "";
+
+    if (!expectedSecret ||
+        Buffer.byteLength(suppliedSecret) !== Buffer.byteLength(expectedSecret) ||
+        !crypto.timingSafeEqual(
+          Buffer.from(suppliedSecret),
+          Buffer.from(expectedSecret)
+        )) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+
+    const { uid } = req.body;
+
+    if (typeof uid !== "string" || !uid.trim()) {
+      return res.status(400).json({ error: "Valid Testnet UID required" });
+    }
+
+    if (!pi.createPayment || !pi.submitPayment ||
+        !pi.completePayment || !pi.getIncompleteServerPayments) {
+      return res.status(500).json({
+        error: "Required Pi SDK methods are unavailable"
+      });
+    }
+
+    client = await pool.connect();
+
+    // Prevent simultaneous A2U payments
+    await client.query("SELECT pg_advisory_lock(824617)");
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS a2u_test_payments (
+        id BIGSERIAL PRIMARY KEY,
+        uid TEXT UNIQUE NOT NULL,
+        amount NUMERIC(20,8) NOT NULL,
+        payment_id TEXT UNIQUE,
+        txid TEXT UNIQUE,
+        status TEXT NOT NULL DEFAULT 'processing',
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+
+    const previous = await client.query(
+      "SELECT status FROM a2u_test_payments WHERE uid = $1",
+      [uid.trim()]
+    );
+
+    if (previous.rows.length) {
+      return res.status(409).json({
+        error: "This UID has already been used",
+        status: previous.rows[0].status
+      });
+    }
+
+    const incomplete = await pi.getIncompleteServerPayments();
+
+    if (incomplete && incomplete.length > 0) {
+      return res.status(409).json({
+        error: "An incomplete A2U payment already exists. Resolve it first."
+      });
+    }
+
+    const amount = 0.01;
+
+    paymentId = await pi.createPayment({
+      amount,
+      memo: "Product Market Testnet A2U test",
+      metadata: {
+        purpose: "testnet-wallet-verification"
+      },
+      uid: uid.trim()
+    });
+
+    await client.query(
+      `INSERT INTO a2u_test_payments
+       (uid, amount, payment_id, status)
+       VALUES ($1, $2, $3, 'created')`,
+      [uid.trim(), amount, paymentId]
+    );
+
+    const txid = await pi.submitPayment(paymentId);
+
+    await client.query(
+      `UPDATE a2u_test_payments
+       SET txid = $1, status = 'submitted'
+       WHERE payment_id = $2`,
+      [txid, paymentId]
+    );
+
+    const completed = await pi.completePayment(paymentId, txid);
+
+    if (
+      completed.status?.developer_completed !== true ||
+      completed.status?.transaction_verified !== true ||
+      completed.transaction?.verified !== true ||
+      completed.transaction?.txid !== txid ||
+      completed.direction !== "app_to_user" ||
+      completed.network !== "Pi Testnet" ||
+      completed.user_uid !== uid.trim()
+    ) {
+      throw new Error("A2U completion could not be verified");
+    }
+
+    await client.query(
+      `UPDATE a2u_test_payments
+       SET status = 'completed'
+       WHERE payment_id = $1`,
+      [paymentId]
+    );
+
+    return res.json({
+      message: "Testnet A2U payment verified",
+      uid: uid.trim(),
+      amount,
+      paymentId,
+      txid,
+      status: "completed"
+    });
+
+  } catch (error) {
+    console.error("A2U error:", error.message);
+
+    if (client && paymentId) {
+      await client.query(
+        `UPDATE a2u_test_payments
+         SET status = 'needs_review'
+         WHERE payment_id = $1 AND status != 'completed'`,
+        [paymentId]
+      ).catch(() => {});
+    }
+
+    return res.status(500).json({
+      error: "A2U payment failed or needs review. Check server logs."
+    });
+
+  } finally {
+    if (client) {
+      await client.query("SELECT pg_advisory_unlock(824617)").catch(() => {});
+      client.release();
+    }
   }
 });
 
