@@ -132,7 +132,12 @@ async function initializeDatabase() {
       paid_at TIMESTAMPTZ
     )
   `);
-}
+}  await pool.query(`
+    CREATE TABLE IF NOT EXISTS a2u_test_recipients (
+      uid TEXT PRIMARY KEY,
+      consented_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
 
 // Health
 app.get("/", (req, res) => {
