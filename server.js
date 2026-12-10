@@ -786,11 +786,16 @@ app.post("/api/a2u/test-payment", async (req, res) => {
 initializeDatabase()
   .then(async () => {
     try {
-      const payments = await pi.getIncompleteServerPayments();
-      console.log(
-        "A2U incomplete payment count:",
-        Array.isArray(payments) ? payments.length : "Unexpected response"
-      );
+const payments = await pi.getIncompleteServerPayments();
+
+console.log("A2U response type:", typeof payments);
+console.log("A2U response is array:", Array.isArray(payments));
+console.log(
+  "A2U response keys:",
+  payments && typeof payments === "object"
+    ? Object.keys(payments)
+    : []
+);
     } catch (error) {
       console.error("A2U status check failed:", error.message);
     }
