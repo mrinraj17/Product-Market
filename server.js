@@ -623,10 +623,7 @@ return res.json({
   status: "read_only"
 });
 
-    return res.json({
-      incompleteCount: Array.isArray(payments) ? payments.length : null,
-      status: "read_only"
-    });
+  
 
   } catch (error) {
     console.error("A2U status error:", error.message);
