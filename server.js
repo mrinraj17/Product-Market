@@ -615,7 +615,13 @@ app.get("/api/a2u/status", async (req, res) => {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
-    const payments = await pi.getIncompleteServerPayments();
+    const result = await pi.getIncompleteServerPayments();
+const payments = result?.incomplete_server_payments;
+
+return res.json({
+  incompleteCount: Array.isArray(payments) ? payments.length : null,
+  status: "read_only"
+});
 
     return res.json({
       incompleteCount: Array.isArray(payments) ? payments.length : null,
@@ -690,8 +696,13 @@ app.post("/api/a2u/test-payment", async (req, res) => {
     }
 
     const incomplete = await pi.getIncompleteServerPayments();
+const incompletePayments = incomplete?.incomplete_server_payments;
 
-    if (incomplete && incomplete.length > 0) {
+if (!Array.isArray(incompletePayments)) {
+  throw new Error("Unexpected incomplete payment response");
+}
+
+if (incompletePayments.length > 0) {
       return res.status(409).json({
         error: "An incomplete A2U payment already exists. Resolve it first."
       });
@@ -786,9 +797,13 @@ app.post("/api/a2u/test-payment", async (req, res) => {
 initializeDatabase()
   .then(async () => {
     try {
-const payments = await pi.getIncompleteServerPayments();
+const result = await pi.getIncompleteServerPayments();
+const payments = result?.incomplete_server_payments;
 
-console.log("A2U response type:", typeof payments);
+console.log(
+  "A2U incomplete payment count:",
+  Array.isArray(payments) ? payments.length : "Unexpected response"
+);
 console.log("A2U response is array:", Array.isArray(payments));
 console.log(
   "A2U response keys:",
