@@ -116,6 +116,26 @@ textarea {
 <p id="status">Please login with your Pi account.</p>
 </div>
 
+<div class="card" id="a2uRegistration">
+  <h2>Testnet A2U Recipient Registration</h2>
+  <p>Register your Pi account to receive a Testnet A2U test payment.</p>
+
+  <label>
+    <input
+      type="checkbox"
+      id="a2uConsent"
+      style="width:auto;"
+    >
+    I agree to receive a small Testnet A2U test payment.
+  </label>
+
+  <button onclick="registerA2URecipient()">
+    Register to Receive Testnet Pi
+  </button>
+
+  <p id="a2uStatus"></p>
+</div>
+
 <div class="card" id="products">
 <h2>Products</h2>
 <div id="productList">Loading products...</div>
@@ -192,6 +212,7 @@ async function apiPost(path, data) {
   return result;
 }
 
+
 async function loginPi() {
   try {
     if (!window.Pi) {
@@ -217,14 +238,44 @@ async function loginPi() {
     piUser = result;
 
     document.getElementById("status").textContent =
-"Welcome, " + piUser.username +
-" | Testnet UID: " + piUser.uid;
+      "Welcome, " + piUser.username +
+      " | Testnet UID: " + piUser.uid;
 
   } catch (error) {
     document.getElementById("status").textContent =
       error.message;
   }
 }
+
+async function registerA2URecipient() {
+  try {
+    if (!piUser || !piAccessToken) {
+      throw new Error("Please login with Pi first.");
+    }
+
+    const consent = document.getElementById("a2uConsent").checked;
+
+    if (!consent) {
+      throw new Error("Please give consent before registering.");
+    }
+
+    document.getElementById("a2uStatus").textContent =
+      "Registering your Testnet UID...";
+
+    await apiPost("/api/a2u/register-recipient", {
+      accessToken: piAccessToken,
+      consent: true
+    });
+
+    document.getElementById("a2uStatus").textContent =
+      "Registration successful!";
+
+  } catch (error) {
+    document.getElementById("a2uStatus").textContent =
+      error.message;
+  }
+}
+
 
 async function registerSeller() {
   try {
