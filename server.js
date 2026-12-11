@@ -741,6 +741,17 @@ app.post("/api/a2u/test-payment", async (req, res) => {
       });
     }
 
+const recipient = await client.query(
+  "SELECT uid FROM a2u_test_recipients WHERE uid = $1",
+  [uid.trim()]
+);
+
+if (recipient.rows.length === 0) {
+  return res.status(403).json({
+    error: "This UID has not registered and consented to receive A2U."
+  });
+}
+
     const incomplete = await pi.getIncompleteServerPayments();
 const incompletePayments = incomplete?.incomplete_server_payments;
 
