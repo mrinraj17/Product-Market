@@ -172,6 +172,47 @@ app.post("/api/auth/verify", async (req, res) => {
   }
 });
 
+// Register Testnet A2U recipient with explicit consent
+app.post("/api/a2u/register-recipient", async (req, res) => {
+  try {
+    const { accessToken, consent } = req.body;
+
+    if (!accessToken || consent !== true) {
+      return res.status(400).json({
+        error: "Login and explicit consent are required."
+      });
+    }
+
+    const user = await verifyPiUser(accessToken);
+
+    if (!user.uid) {
+      return res.status(401).json({
+        error: "Could not verify Pi user UID."
+      });
+    }
+
+    await pool.query(
+      `INSERT INTO a2u_test_recipients (uid)
+       VALUES ($1)
+       ON CONFLICT (uid)
+       DO UPDATE SET consented_at = NOW()`,
+      [user.uid]
+    );
+
+    return res.status(201).json({
+      message: "Testnet A2U recipient registered",
+      status: "registered"
+    });
+
+  } catch (error) {
+    console.error("A2U recipient registration error:", error.message);
+
+    return res.status(500).json({
+      error: "Recipient registration failed."
+    });
+  }
+});
+
 // Seller Registration
 app.post("/api/sellers", async (req, res) => {
   try {
